@@ -171,3 +171,76 @@ simulate_arrivals <- function(rates, start_time, end_time) {
   }
   arrange(arrivals, arrival_time)
 }
+
+
+# Round a vector of non-negative weights to integers summing to total
+allocate_proportional <- function(weights, total) {
+  weights[!is.finite(weights)] <- 0
+  if (sum(weights) == 0) {
+    weights <- rep(1, length(weights)) # why do i make it 1?
+  }
+  exact <- weights / sum(weights) * total
+  base <- floor(exact)
+  left <- total - sum(base)
+  
+  # give one extra bike to the left stations with the largest remainders
+  extra <- rank(-(exact - base), ties.method = "first") <= left
+  as.integer(base + extra)
+}
+
+
+# Returns a tibble: station, even, demand  (both columns sum to fleet_size)
+make_placements <- function(rates, fleet_size){
+  stations <- sort(unique(c(rates$origin, rates$destination)))
+  
+  #expected departures per day per station
+  departures <- rates %>%
+    mutate(rate = replace_na(rate, 0)) %>%
+    group_by(station = origin) %>%
+    summarise(demand = sum(rate), .groups = "drop")
+  
+  tibble(station = stations) %>%
+    left_join(departures, by = "station") %>%
+    mutate(demand = replace_na(demand, 0), # why twice
+           even = allocate_proportional(rep(1, n()), fleet_size),
+           demand = allocate_proportional(demand, fleet_size))
+}
+
+# placement: integer vector
+# requests:  from simulate_arrivals()
+evaluate_placement <- function(placement, requests){
+  inventory <- placement
+  o <- match(requests$origin, names(inventory))
+  d <- match(requests$destination, names(inventory))
+  served <- 0
+  unserved <- 0
+  
+  for (i in seq_along(o)){
+    if(inventory[o[i]]>0){
+      inventory[o[i]] <- inventory[o[i]] - 1
+      inventory[d[i]] <- inventory[d[i]] + 1
+      served <- served + 1
+    }
+    else{
+      unserved <- unserved + 1
+    }
+  }
+  c(served = served, total = length(o))
+}
+
+# compare placements only on the SAME simulated day 
+compare_placements <- function(rates, placements, n_days, day_start = "2022-03-01",
+                               day_end = "2022-03-02"){
+  
+  even <- setNames(placements$even, placements$station)
+  demand <- setNames(placements$demand, placements$station)
+  
+  map_dfr(seq_len(n_days), function(day){
+    requests <- simulate_arrivals(rates, day_start, day_end)
+    a <- evaluate_placement(even, requests)
+    b <- evaluate_placement(demand, requests)
+    tibble(day = day, total = a[["total"]],
+           served_even = a[["served"]], served_demand = b[["served"]])
+    
+  })
+}
