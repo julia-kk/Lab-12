@@ -212,6 +212,9 @@ evaluate_placement <- function(placement, requests){
   inventory <- placement
   o <- match(requests$origin, names(inventory))
   d <- match(requests$destination, names(inventory))
+  if (anyNA(o) || anyNA(d)) {
+    stop("Every station in `requests` must appear in `placement`.")
+  }
   served <- 0
   unserved <- 0
   
@@ -225,7 +228,7 @@ evaluate_placement <- function(placement, requests){
       unserved <- unserved + 1
     }
   }
-  c(served = served, total = length(o))
+  c(served = served, total = length(o)) # return inventory too?
 }
 
 # compare placements only on the SAME simulated day 
@@ -243,4 +246,37 @@ compare_placements <- function(rates, placements, n_days, day_start = "2022-03-0
            served_even = a[["served"]], served_demand = b[["served"]])
     
   })
+}
+
+summarize_results <- function(results) {
+  mean_se <- function(x) c(mean = mean(x), se = sd(x) / sqrt(length(x)))
+  
+  results <- results |>
+    mutate(frac_even = served_even / total,
+           frac_demand = served_demand / total,
+           diff = served_demand - served_even)
+  
+  summary_tbl <- tibble(
+    placement = c("even", "demand"),
+    mean_served = c(mean(results$served_even), mean(results$served_demand)),
+    se = c(mean_se(results$served_even)["se"],
+           mean_se(results$served_demand)["se"]),
+    mean_fraction = c(mean(results$frac_even), mean(results$frac_demand))
+  )
+  
+  # paired difference (demand - even) with 95% CI
+  tt <- t.test(results$diff)
+  diff_tbl <- tibble(mean_diff = unname(tt$estimate),
+                     ci_low = tt$conf.int[1], ci_high = tt$conf.int[2])
+  
+  plot <- results |>
+    pivot_longer(c(served_even, served_demand),
+                 names_to = "placement", values_to = "served") |>
+    mutate(placement = str_remove(placement, "served_")) |>
+    ggplot(aes(placement, served)) +
+    geom_boxplot() +
+    labs(y = "Requests served per day",
+         title = "Requests served: even vs demand-based placement")
+  
+  list(summary = summary_tbl, difference = diff_tbl, plot = plot)
 }
