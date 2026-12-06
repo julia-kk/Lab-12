@@ -2,6 +2,8 @@ library(dplyr)
 library(tidyverse)
 library(ggplot2)
 
+source("bike_functions.R")
+
 set.seed(1650)
 bikes <- read.csv("data/sample_bike.csv")
 
