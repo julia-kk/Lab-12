@@ -25,7 +25,7 @@ placements <- make_placements(rates, fleet_size)
 stopifnot(sum(placements$even) == fleet_size,
           sum(placements$demand) == fleet_size)
 
-results <- compare_placements(rates, placements, n_days = 20)
+results <- compare_placements(rates, placements, n_days = 100)
 out <- summarize_results(results)
 out$summary
 out$difference
