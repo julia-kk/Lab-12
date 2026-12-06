@@ -172,12 +172,15 @@ simulate_arrivals <- function(rates, start_time, end_time) {
   arrange(arrivals, arrival_time)
 }
 
-
-# Round a vector of non-negative weights to integers summing to total
+#' @description round a vector non-negative weights to integers summing to total, 
+#' allocating bikes to stations
+#' @param weights number of requests the station receives
+#' @param total number of total requests received that day
+#' @return the number of bikes each station should be allocated
 allocate_proportional <- function(weights, total) {
   weights[!is.finite(weights)] <- 0
   if (sum(weights) == 0) {
-    weights <- rep(1, length(weights)) # why do i make it 1?
+    weights <- rep(1, length(weights))
   }
   exact <- weights / sum(weights) * total
   base <- floor(exact)
@@ -188,8 +191,11 @@ allocate_proportional <- function(weights, total) {
   as.integer(base + extra)
 }
 
-
-# Returns a tibble: station, even, demand  (both columns sum to fleet_size)
+#' @description places bikes at stations in two ways: based on demand and by even allocation
+#' @param rates the output of estimate_arrival_rates
+#' @param fleet_size the total number of bikes available
+#' @return tibble with station, the number of bikes at each station based on even 
+#' allocation, and the number of bikes at each station based on demand
 make_placements <- function(rates, fleet_size){
   stations <- sort(unique(c(rates$origin, rates$destination)))
   
@@ -201,19 +207,23 @@ make_placements <- function(rates, fleet_size){
   
   tibble(station = stations) %>%
     left_join(departures, by = "station") %>%
-    mutate(demand = replace_na(demand, 0), # why twice
+    mutate(demand = replace_na(demand, 0), 
            even = allocate_proportional(rep(1, n()), fleet_size),
            demand = allocate_proportional(demand, fleet_size))
 }
 
-# placement: integer vector
-# requests:  from simulate_arrivals()
+#' @description evaluates how many requests are served for every station based 
+#' on a given method of bike placement
+#' @param placement integer vector of how many bikes are at each station
+#' @param requests the data frame with every request each station receives 
+#' from simulate_arrivals()
+#' @return a list of how many requests are served and the total number of requests received
 evaluate_placement <- function(placement, requests){
   inventory <- placement
   o <- match(requests$origin, names(inventory))
   d <- match(requests$destination, names(inventory))
   if (anyNA(o) || anyNA(d)) {
-    stop("Every station in `requests` must appear in `placement`.")
+    stop("Every station in requests must appear in placement.")
   }
   served <- 0
   unserved <- 0
@@ -224,14 +234,17 @@ evaluate_placement <- function(placement, requests){
       inventory[d[i]] <- inventory[d[i]] + 1
       served <- served + 1
     }
-    else{
-      unserved <- unserved + 1
-    }
   }
-  c(served = served, total = length(o)) # return inventory too?
+  list(served = served, total = length(o), inventory = inventory) 
 }
 
-# compare placements only on the SAME simulated day 
+#' @description simulates the same calendar day multiple times and compares bike placements
+#' @param rates from estimate_arrival
+#' @param n_days the number of times the simulation is run
+#' @param day_start calendar day the simulation begins
+#' @param day_end calendar day the simulation ends
+#' @return tibble with the simulation count and the number of requests served 
+#' compared to the total for the two methods of allocation
 compare_placements <- function(rates, placements, n_days, day_start = "2022-03-01",
                                day_end = "2022-03-02"){
   
@@ -248,10 +261,14 @@ compare_placements <- function(rates, placements, n_days, day_start = "2022-03-0
   })
 }
 
+#' @description summarizes the results of the simulations with a summary table,
+#' a t-test, and a boxplot
+#' @param results results from compare_placements
+#' @return a list with the summary table, t-test results, and boxplot
 summarize_results <- function(results) {
   mean_se <- function(x) c(mean = mean(x), se = sd(x) / sqrt(length(x)))
   
-  results <- results |>
+  results <- results %>%
     mutate(frac_even = served_even / total,
            frac_demand = served_demand / total,
            diff = served_demand - served_even)
@@ -264,15 +281,15 @@ summarize_results <- function(results) {
     mean_fraction = c(mean(results$frac_even), mean(results$frac_demand))
   )
   
-  # paired difference (demand - even) with 95% CI
+  # paired difference
   tt <- t.test(results$diff)
   diff_tbl <- tibble(mean_diff = unname(tt$estimate),
                      ci_low = tt$conf.int[1], ci_high = tt$conf.int[2])
   
-  plot <- results |>
+  plot <- results %>%
     pivot_longer(c(served_even, served_demand),
-                 names_to = "placement", values_to = "served") |>
-    mutate(placement = str_remove(placement, "served_")) |>
+                 names_to = "placement", values_to = "served") %>%
+    mutate(placement = str_remove(placement, "served_")) %>%
     ggplot(aes(placement, served)) +
     geom_boxplot() +
     labs(y = "Requests served per day",

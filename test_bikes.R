@@ -1,10 +1,9 @@
 library(testthat)
 library(tidyverse)
 library(lubridate)
+library(dplyr)
 
-# ================================================================
-# 1. RATE ESTIMATION
-# ================================================================
+# 1. Rate Estimation
 # Window: 2022-02-16 to 2022-02-18 (n_days = 2). Day 2 has no trips.
 #   R -> A   ends 02-15 12:00   adds a bike to A before the window (A = 1)
 #   A -> B   02-16 08:30 to 08:45
@@ -17,10 +16,10 @@ test_that("estimate_arrival_rates matches a hand calculation", {
   trips <- tibble(
     start_station = c("R", "A", "B"),
     end_station   = c("A", "B", "A"),
-    start_time = utc(c("2022-02-15 11:00:00", "2022-02-16 08:30:00",
-                       "2022-02-16 09:10:00")),
-    end_time   = utc(c("2022-02-15 12:00:00", "2022-02-16 08:45:00",
-                       "2022-02-16 09:20:00"))
+    start_time = as.POSIXct(c("2022-02-15 11:00:00", "2022-02-16 08:30:00",
+                       "2022-02-16 09:10:00"), tz = "UTC"),
+    end_time   = as.POSIXct(c("2022-02-15 12:00:00", "2022-02-16 08:45:00",
+                       "2022-02-16 09:20:00"), tz = "UTC")
   )
   expect_no_warning(
     rates <- estimate_arrival_rates(trips, "2022-02-16", "2022-02-18")
@@ -63,8 +62,8 @@ test_that("estimate_arrival_rates matches a hand calculation", {
 test_that("estimate_arrival_rates rejects bad input", {
   trips <- tibble(
     start_station = "A", end_station = "B",
-    start_time = utc("2022-02-16 08:30:00"),
-    end_time   = utc("2022-02-16 08:45:00")
+    start_time = as.POSIXct("2022-02-16 08:30:00", tz = "UTC"),
+    end_time = as.POSIXct("2022-02-16 08:45:00", tz = "UTC")
   )
   # window must start on the hour
   expect_error(estimate_arrival_rates(trips, "2022-02-16 00:30:00",
@@ -73,17 +72,14 @@ test_that("estimate_arrival_rates rejects bad input", {
   expect_error(estimate_arrival_rates(trips, "2022-02-16",
                                       "2022-02-16 12:00:00"))
   # end before start
-  bad <- trips |> mutate(end_time = utc("2022-02-16 08:00:00"))
+  bad <- trips %>% mutate(end_time = as.POSIXct("2022-02-16 08:00:00", tz = "UTC"))
   expect_error(estimate_arrival_rates(bad, "2022-02-16", "2022-02-17"))
   # missing columns
   expect_error(estimate_arrival_rates(select(trips, -end_time),
                                       "2022-02-16", "2022-02-17"))
 })
 
-# ================================================================
-# 2. ARRIVAL SIMULATION
-# ================================================================
-
+# 2. Arrival Simulations
 test_that("zero and NA rates produce no requests", {
   zero <- tibble(origin = "A", destination = "B", hour = 0:23, rate = 0)
   out <- simulate_arrivals(zero, "2022-03-01", "2022-03-02")
@@ -99,25 +95,25 @@ test_that("zero and NA rates produce no requests", {
   toy <- tibble(origin = "A", destination = "B", hour = 0:23, rate = 5)
   expect_equal(nrow(simulate_arrivals(toy, "2022-03-01", "2022-03-01")), 0)
 })
+
 test_that("simulated times, stations, and acceptance are valid", {
   set.seed(1)
-  # rate is positive only in hour 8, so thinning must reject every
-  # candidate outside hour 8
+  # rate is positive only in hour 8, so thinning must reject every candidate outside hour 8
   rates <- tibble(
-    origin      = c("A", "B"),
+    origin = c("A", "B"),
     destination = c("B", "C"),
-    hour        = 8,
-    rate        = c(10, 6)
+    hour = 8,
+    rate = c(10, 6)
   )
   out <- simulate_arrivals(rates, "2022-03-01", "2022-03-03")  # 2 days
   
   expect_gt(nrow(out), 0)
-  expect_true(all(out$arrival_time >= utc("2022-03-01")))
-  expect_true(all(out$arrival_time <  utc("2022-03-03")))
+  expect_true(all(out$arrival_time >= as.POSIXct("2022-03-01", tz = "UTC")))
+  expect_true(all(out$arrival_time < as.POSIXct("2022-03-03", tz = "UTC")))
   expect_false(is.unsorted(out$arrival_time))
   expect_true(all(hour(out$arrival_time) == 8))
   
-  # only the OD pairs we supplied appear, with their own destinations
+  # only the pairs we supplied appear, with their own destinations
   pair <- paste(out$origin, out$destination)
   expect_true(all(pair %in% c("A B", "B C")))
 })
@@ -161,9 +157,7 @@ test_that("simulate_arrivals rejects bad input", {
   expect_error(simulate_arrivals(ok, "2022-03-02", "2022-03-01"))
 })
 
-# ================================================================
-# 3. PLACEMENT EVALUATION
-# ================================================================
+# 3. Placement Evaluation
 
 # Start: A = 1, B = 0, C = 2 (3 bikes total)
 #   1. A->B  A has 1: served.  A0 B1 C2
@@ -176,23 +170,19 @@ test_that("simulate_arrivals rejects bad input", {
 requests_hand <- tibble(
   origin      = c("A", "A", "B", "C", "A", "B"),
   destination = c("B", "C", "B", "A", "B", "C"),
-  arrival_time = utc("2022-03-01") + 3600 * 1:6
+  arrival_time = as.POSIXct("2022-03-01", tz = "UTC") + 3600 * 1:6
 )
 start_hand <- c(A = 1L, B = 0L, C = 2L)
 
 test_that("evaluate_placement matches a hand trace", {
-  res <- run_placement(start_hand, requests_hand)
+  res <- evaluate_placement(start_hand, requests_hand)
   expect_equal(res$served, 5)
   expect_equal(res$total, 6)
   expect_equal(res$inventory, c(A = 0L, B = 1L, C = 2L))
-  
-  # the wrapper used by compare_placements returns the same counts
-  expect_equal(evaluate_placement(start_hand, requests_hand),
-               c(served = 5L, total = 6L))
 })
 
 test_that("evaluation invariants hold on the hand example", {
-  res <- run_placement(start_hand, requests_hand)
+  res <- evaluate_placement(start_hand, requests_hand)
   expect_true(all(res$inventory >= 0))                    # nonnegative
   expect_equal(sum(res$inventory), sum(start_hand))       # bikes conserved
   unserved <- res$total - res$served
@@ -202,28 +192,32 @@ test_that("evaluation invariants hold on the hand example", {
 test_that("evaluation edge cases behave", {
   # no requests: nothing changes
   none <- requests_hand[0, ]
-  res <- run_placement(start_hand, none)
+  res <- evaluate_placement(start_hand, none)
   expect_equal(res$served, 0)
   expect_equal(res$total, 0)
   expect_equal(res$inventory, start_hand)
   
   # every origin empty: nothing is served, inventory unchanged
   empty <- c(A = 0L, B = 0L, C = 0L)
-  res <- run_placement(empty, requests_hand)
+  res <- evaluate_placement(empty, requests_hand)
   expect_equal(res$served, 0)
   expect_equal(res$inventory, empty)
   
   # same-station trip leaves inventory unchanged but counts as served
-  res <- run_placement(c(A = 1L, B = 0L),
-                       tibble(origin = "A", destination = "A",
-                              arrival_time = utc("2022-03-01")))
+  res <- evaluate_placement(
+    c(A = 1L, B = 0L),
+    tibble(origin = "A", destination = "A",
+           arrival_time = as.POSIXct("2022-03-01", tz = "UTC")))
   expect_equal(res$served, 1)
   expect_equal(res$inventory, c(A = 1L, B = 0L))
   
   # a station missing from the placement is an error, not a silent NA
-  expect_error(run_placement(c(A = 1L),
-                             tibble(origin = "A", destination = "Z",
-                                    arrival_time = utc("2022-03-01"))))
+  # (requires the anyNA(o) || anyNA(d) check in evaluate_placement)
+  expect_error(
+    evaluate_placement(
+      c(A = 1L),
+      tibble(origin = "A", destination = "Z",
+             arrival_time = as.POSIXct("2022-03-01", tz = "UTC"))))
 })
 
 test_that("invariants hold on random simulated days", {
@@ -236,7 +230,7 @@ test_that("invariants hold on random simulated days", {
     requests <- simulate_arrivals(rates, "2022-03-01", "2022-03-02")
     start <- setNames(as.integer(sample(0:5, 3, replace = TRUE)),
                       c("A", "B", "C"))
-    res <- run_placement(start, requests)
+    res <- evaluate_placement(start, requests)
     expect_true(all(res$inventory >= 0))
     expect_equal(sum(res$inventory), sum(start))
     expect_lte(res$served, res$total)
@@ -244,16 +238,14 @@ test_that("invariants hold on random simulated days", {
   }
 })
 
-# ================================================================
-# 4. PLACEMENTS, COMPARISON, SUMMARY
-# ================================================================
+# 4. Placements, Comparison, Summary
 test_that("allocate_proportional returns integers that sum to the fleet", {
   expect_equal(allocate_proportional(c(1, 1, 2), 4), c(1, 1, 2))
   expect_equal(sum(allocate_proportional(rep(1, 20), 293)), 293)
   expect_equal(sum(allocate_proportional(c(0.2, 5, 7.7, 0), 101)), 101)
   
   even <- allocate_proportional(rep(1, 20), 293)
-  expect_lte(max(even) - min(even), 1)       # even split differs by <= 1
+  expect_lte(max(even) - min(even), 1)
   
   # all-zero weights fall back to an even split
   expect_equal(sum(allocate_proportional(c(0, 0, 0), 10)), 10)
@@ -265,9 +257,9 @@ test_that("make_placements builds valid even and demand placements", {
   p <- make_placements(rates, 4)
   expect_equal(p$station, c("A", "B"))
   expect_equal(p$even,   c(2, 2))
-  expect_equal(p$demand, c(3, 1))            # 3:1 demand ratio
+  expect_equal(p$demand, c(3, 1))
   
-  # a station that is only ever a destination still gets a row (0 demand)
+  # a station that is only ever a destination still gets a row
   rates2 <- tibble(origin = "A", destination = c("B", "C"),
                    hour = 0, rate = c(1, 1))
   p2 <- make_placements(rates2, 3)

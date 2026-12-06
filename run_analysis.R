@@ -11,10 +11,7 @@ bikes <- bikes %>%
             start_time = as.POSIXct(start_time, tz = "UTC"),
             end_time = as.POSIXct(end_time, tz = "UTC")) %>%
   drop_na(start_station, end_station, start_time, end_time) %>%
-  filter(end_time >= start_time) %>%
-  # drop likely false starts: same station, under 60 seconds
-  filter(!(start_station == end_station &
-             difftime(end_time, start_time, units = "secs") < 60))
+  filter(end_time >= start_time) 
 
 rates <- estimate_arrival_rates(bikes, "2022-02-16", "2022-02-22")
 
@@ -28,7 +25,11 @@ stopifnot(sum(placements$even) == fleet_size,
 
 results <- compare_placements(rates, placements, n_days = 20)
 out <- summarize_results(results)
+out$summary
+out$difference
+out$plot
 
+# write all the outputs to a results folder
 dir.create("results", showWarnings = FALSE)
 write_csv(out$summary, "results/summary_table.csv")
 write_csv(out$difference, "results/paired_difference.csv")
