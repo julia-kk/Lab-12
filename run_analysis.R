@@ -3,7 +3,7 @@ library(tidyverse)
 library(ggplot2)
 
 set.seed(1650)
-bikes <- read.csv('/Users/juliakostin/Desktop/Fall 2026/STAT 1560/Data/sample_bike.csv')
+bikes <- read.csv("data/bike_trips.csv")
 
 bikes <- bikes %>%
   transmute(start_station = as.character(start_station),
